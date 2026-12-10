@@ -30,7 +30,8 @@ No API key is needed.
 The parser is deterministic. It splits a rule on its grouping words ("both", "either", "all of these") and accepts
 a reading only if every piece is one complete comparison. It finds a feature by its properties (what is counted, for
 whom, over which window, whether the current event counts), so a window the keyword table lacks becomes a missing fact.
-It also reports whether it is sure. An optional `rule_ai.py` with `async def translate(text)` is asked when it is not.
+It also reports whether it is sure. When it is not, `rule_ai.py` can ask an AI model, if `LLM_API_KEY` and `LLM_MODEL`
+are set. Otherwise, or if the model fails or takes over 5 seconds, the parser's best guess is used.
 
 ## Tech stack
 
@@ -42,14 +43,17 @@ The checker plays 20 test nights against a running service. It needs only Python
 
     python checker/check.py http://localhost:8000
 
-See [checker/README.md](checker/README.md).
+See [checker/README.md](checker/README.md). More nights, in the Night 0 format:
+
+    python replay.py http://localhost:8000 tests/nights/night_burst_30.json --fresh
+    python test_rule_ai.py
 
 ## AI tools used
 
 - Puku (Claude Opus 4.8): service code. TODO: confirm
 - Claude Code (Claude Opus 5.5): `rule_parser.py`, `rule_engine.py`, event ordering and verdict fixes, test checker in `checker/`, repository setup
 - Claude (claude.ai): planning, `SPEC.md` and `replay.py`. TODO: confirm
-- The running service calls no AI model. TODO: update this if `rule_ai.py` is added
+- The running service needs no AI model. TODO: if `LLM_MODEL` is set on the host, name it here
 
 ## Credits
 
