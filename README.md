@@ -21,7 +21,7 @@ TODO: language, framework, hosting.
 
 ## Testing
 
-The checker plays 16 test nights against a running service. It needs only Python 3.9+.
+The checker plays 20 test nights against a running service. It needs only Python 3.9+.
 
     python checker/check.py http://localhost:8000
 

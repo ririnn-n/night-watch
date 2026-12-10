@@ -29,7 +29,7 @@ seq=1 is SESSION_START (sent alone, grader waits for ACK). Last seq is SESSION_E
 customer block (all required): `id, segment(STUDENT|SALARIED|BUSINESS|ELDERLY|EXPAT_FAMILY|GENERAL), age_band(18-25|26-35|36-45|46-59|60+), account_age_days, last_active_days, avg_monthly_out, home_geo`.
 `amount` = positive integer (bool and float are INVALID). Each customer owns exactly one account.
 
-## 2. Validation (HTTP 400 `{"error":CODE}` unless noted). Each bad event has exactly ONE problem. An invalid event changes NO state, is NOT stored, does NOT take its seq's turn, and must NOT enter the ordering buffer (validate on arrival, before buffering).
+## 2. Validation (HTTP 400 `{"error":CODE}` unless noted). Each bad event has exactly ONE problem. An invalid event changes NO state, is NOT stored, does NOT take its seq's turn (the slot stays open: a valid event with that seq may come later), and must NOT enter the ordering buffer (validate on arrival, before buffering).
 - MALFORMED_JSON: body not valid JSON or not an object
 - MISSING_FIELD: required field absent OR null (exceptions: memo may be absent/null; counterparty.first_seen may be null but the key must exist)
 - INVALID_FIELD: wrong type / impossible value (amount not int or <=0, bool-as-int, unknown rail/segment/age_band/verdict/entry_mode, malformed ts, success not bool, seq not positive int ...)
@@ -69,7 +69,7 @@ System reason codes: ACCOUNT_FROZEN, INSUFFICIENT_FUNDS, HOLD_CAPACITY_EXCEEDED.
 7. Apply money, set balance_after, STORE response under seq.
 Steps 2,3 responses are stored and also enter history. DECLINE changes no money. APPROVE debits. HOLD reserves (lowers available balance). Approved INTERNAL transfer credits receiver A- account immediately. Held INTERNAL credits receiver only on later LEGIT.
 Hold capacity: max `hold_capacity_per_hour` FINAL holds per Dhaka clock hour of the held event's ts. Only final HOLDs count. Never refunded in that hour, even when resolved.
-ANALYST_VERDICT on an open HOLD: FRAUD -> release reservation back to sender; LEGIT -> capture (final debit) + credit receiver if INTERNAL. FRAUD on a TRANSFER additionally marks counterparty.account_id as confirmed fraud forever (counterparty.confirmed_fraud=true for later transfers to that payee). Repeat verdict changes nothing.
+ANALYST_VERDICT on an open HOLD: FRAUD -> release reservation back to sender; LEGIT -> capture (final debit) + credit receiver if INTERNAL. FRAUD on ANY processed TRANSFER, whatever was decided about it (approved, declined, held, already resolved), marks counterparty.account_id as confirmed fraud forever (counterparty.confirmed_fraud=true for later transfers to that payee). Repeat verdict changes nothing.
 
 ## 6. Rule engine
 Ruleset: `{version, default:{decision,reason}, rules:[{id, priority:int, enabled:bool, text:English}]}`.

@@ -302,12 +302,16 @@ class Pipeline:
 
     # -- analyst verdicts -------------------------------------------------
 
-    def apply_verdict(self, event: dict) -> Optional[dict]:
+    def apply_verdict(self, event: dict, referenced: Optional[dict] = None) -> Optional[dict]:
         """Apply an ANALYST_VERDICT to the hold it references.
 
         Returns the effect dict, or ``None`` when the verdict has no effect
         (the referenced seq was never processed, was given up, is in the
         future, is not money, is not a HOLD, or was already resolved).
+
+        ``referenced`` is the processed event the verdict names, if any.  A
+        FRAUD verdict on a TRANSFER confirms its payee as a fraudster whatever
+        was decided about that transfer (Problem Statement 10.4).
         """
         ref_seq = event.get("ref_seq")
         if not is_int(ref_seq):
@@ -315,6 +319,8 @@ class Pipeline:
         verdict = event.get("verdict")
         if verdict not in ("FRAUD", "LEGIT"):
             return None
+        if verdict == "FRAUD" and referenced is not None and referenced["type"] == "TRANSFER":
+            self.ledger.confirmed_fraud.add(referenced["counterparty"]["account_id"])
         hold = self.ledger.open_hold_for(ref_seq)
         if hold is None:
             return None

@@ -19,6 +19,7 @@ Section 2 and 3 responsibilities implemented here:
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import time
 from dataclasses import dataclass
@@ -87,12 +88,16 @@ class Session:
         self.history: list[dict] = []
         self.responses: dict[int, StoredResponse] = {}
         self.given_up: set[int] = set()
+        #: seqs whose request has arrived (processed or still waiting).
+        self.arrived: set[int] = set()
         #: Money state (balances, holds, freezes, hold capacity).
         self.ledger = Ledger({}, 0)
         #: Section 5 decision pipeline.
         self.pipeline = Pipeline(self.ledger)
         #: When the currently awaited seq started missing (gap clock).
         self._gap_started_at: Optional[float] = None
+        #: Wakes requests that wait for an earlier seq.
+        self._changed = asyncio.Event()
 
     # -- helpers ---------------------------------------------------------
 
@@ -130,20 +135,6 @@ class Session:
         """True when the night already moved past ``seq`` without processing it."""
         return seq < self.next_seq or seq in self.given_up
 
-    def skip_invalid_seq(self, seq: int) -> None:
-        """An invalid event does not take its seq's turn (section 2).
-
-        The seq is therefore never processed.  Any later event that would
-        have to wait behind it must not block on it, so the slot is marked as
-        given up immediately and ``next_seq`` moves past it.
-        """
-        if seq in self.responses or seq in self.given_up:
-            return
-        if seq < self.next_seq:
-            return
-        self.given_up.add(seq)
-        self.next_seq = seq + 1
-
     def give_up_slot(self, seq: int) -> None:
         """Abandon a seq whose event never arrived (gap timeout).
 
@@ -155,6 +146,18 @@ class Session:
         self.given_up.add(seq)
         if seq >= self.next_seq:
             self.next_seq = seq + 1
+
+    def notify(self) -> None:
+        """Wake every waiting request: ``next_seq`` has moved."""
+        self._changed.set()
+        self._changed = asyncio.Event()
+
+    async def wait_for_change(self, timeout: float) -> None:
+        """Sleep until ``next_seq`` moves, or for at most ``timeout`` seconds."""
+        try:
+            await asyncio.wait_for(self._changed.wait(), timeout)
+        except asyncio.TimeoutError:
+            pass
 
     def gap_deadline(self) -> Optional[float]:
         """Monotonic deadline for the currently awaited seq.
@@ -195,6 +198,7 @@ class Session:
         self.responses[seq] = stored
         self.next_seq = seq + 1
         self.clear_gap()
+        self.notify()
         return stored
 
     def _process_event(self, event: dict) -> tuple[int, Any]:
@@ -208,7 +212,8 @@ class Session:
         if etype == "ANALYST_VERDICT":
             # A verdict resolves an open HOLD; it is not a money event of its
             # own but it still enters the history.
-            self.pipeline.apply_verdict(event)
+            referenced = next((e for e in self.history if e["seq"] == event["ref_seq"]), None)
+            self.pipeline.apply_verdict(event, referenced)
             self.history.append(event)
             return 200, ack_body()
 

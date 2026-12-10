@@ -142,6 +142,20 @@ def messy():
     return n.end()
 
 
+def gaps(i):
+    """Three lost events in one shuffled wave, with arrived events between them."""
+    n = B(f"gaps{i}", ruleset("G", [GROUPS[4][1]]))
+    evs, lost = [], []
+    for _ in range(3):
+        lost.append(n.bill(1, 7000))
+        evs += [n.bill(1, 100), n.bill(1, 50)]
+    random.Random(i).shuffle(evs)
+    n.send(*evs)
+    n.late(lost[0]); n.late(lost[2]); n.dup(evs[0])
+    n.send(n.bill(1, 60))
+    return n.end()
+
+
 def validation():
     n = B("validation", ruleset("V", [HOLD_MID]))
     GONE = object()
@@ -259,4 +273,4 @@ def multi():
 
 
 def build():
-    return [ledger(), capacity(), rush(1), rush(2), messy(), validation(), language(), multi()] + [features(i) for i in range(len(GROUPS))]
+    return [ledger(), capacity(), rush(1), rush(2), messy(), *(gaps(i) for i in range(4)), validation(), language(), multi()] + [features(i) for i in range(len(GROUPS))]

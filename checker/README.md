@@ -1,6 +1,6 @@
 # Night Watch checker
 
-Tests our Night Watch service by playing 16 nights against it and comparing every graded field.
+Tests our Night Watch service by playing 20 nights against it and comparing every graded field.
 Needs only Python 3.9 or newer. Nothing to install.
 
     python check.py http://localhost:8000                  # everything, about 20 seconds
@@ -14,6 +14,7 @@ Needs only Python 3.9 or newer. Nothing to install.
 | ledger, capacity | balances, holds, verdicts, freezes, hold capacity per hour |
 | rush1, rush2 | 30 requests at once, shuffled, with duplicates |
 | messy | out of order, lost, late, duplicate and changed events, also around a rules update |
+| gaps0-3 | several lost events in one wave |
 | validation | 400 errors |
 | features0-6 | every feature and built-in fact in the keyword table |
 | language | empty lists, wrong types, undefined facts, Bangla, priority ties, stop |
@@ -27,6 +28,10 @@ Needs only Python 3.9 or newer. Nothing to install.
 - "NOT COUNTED" lines are cases the PDFs do not define (several rules match with different outcomes).
 - All nights start together, so about 80 rules get compiled at once. If the AI provider rate-limits, use `--only`.
 - After a wrong answer the checker continues from the service's own answer, as the real grader does.
+
+## Facts only
+
+`python checker/compare_features.py` compares `features.py` with the reference engine. No server or AI key needed.
 
 ## Files
 

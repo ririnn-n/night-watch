@@ -227,8 +227,8 @@ def validate_envelope(event: Any) -> dict:
     ts = _require(event, "ts")
     parse_ts(ts)
 
-    # received_at is NEVER used by the service, but it must not corrupt the
-    # payload comparison either.  We do not validate it.
+    # No rule uses received_at, but it is still a required envelope field.
+    parse_ts(_require(event, "received_at"))
     return event
 
 
@@ -371,8 +371,9 @@ def validate_event(event: Any) -> dict:
     elif etype == "BENEFICIARY_ADD":
         validate_customer(event["customer"])
         _validate_nested_block(event["beneficiary"], BENEFICIARY_FIELDS, "beneficiary")
-        if not is_str(event["beneficiary"]["account_id"]):
-            raise ValidationError(INVALID_FIELD, "beneficiary.account_id must be a string")
+        for name in BENEFICIARY_FIELDS:
+            if not is_str(event["beneficiary"][name]):
+                raise ValidationError(INVALID_FIELD, f"beneficiary.{name} must be a string")
 
     elif etype == "ANALYST_VERDICT":
         ref = event["ref_seq"]

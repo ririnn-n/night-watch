@@ -102,6 +102,7 @@ def play(night, client, rep):
     first, label = {}, {}
     given_up = 0.0
     area = {"rush1": "concurrency", "rush2": "concurrency", "messy": "ordering"}.get(night.name, night.name.rstrip("0123456789"))
+    area = "ordering" if area == "gaps" else area
     pool = ThreadPoolExecutor(40)
 
     def delayed(args):

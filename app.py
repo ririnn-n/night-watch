@@ -12,7 +12,6 @@ The service is a single process: all session state lives in memory
 
 from __future__ import annotations
 
-import asyncio
 import json
 import time
 
@@ -45,28 +44,6 @@ def error_response(code: str) -> JSONResponse:
     return JSONResponse(status_code=status, content={"error": code})
 
 
-def _release_invalid_slot(event: dict) -> None:
-    """Release the seq slot of an event that was rejected by validation.
-
-    An invalid event does not take its seq's turn (section 2), so the seq is
-    never processed.  The slot is released so that later events are not
-    blocked forever waiting for an event that will never arrive.
-
-    Only slots that the session is actually waiting for are released.  A
-    rejected event for a seq that was already processed or already given up
-    must not move the session forward.
-    """
-    session_id = event.get("session_id")
-    seq = event.get("seq")
-    if not isinstance(session_id, str) or not isinstance(seq, int) or isinstance(seq, bool):
-        return
-    if not registry.exists(session_id):
-        return
-    session = registry.get(session_id)
-    if session.next_seq == seq:
-        session.skip_invalid_seq(seq)
-
-
 @app.get("/health")
 async def health() -> JSONResponse:
     return JSONResponse(status_code=200, content={"status": "ok"})
@@ -89,9 +66,8 @@ async def decide(request: Request) -> JSONResponse:
     try:
         validate_event(event)
     except ValidationError as exc:
-        # The seq of an invalid event is never processed, so the slot must be
-        # released: a later event may not block on it (section 3 ordering).
-        _release_invalid_slot(event)
+        # The slot stays open: a valid event with this seq may still arrive.
+        # If it never does, the normal gap timeout gives the slot up.
         return error_response(exc.code)
 
     session_id = event["session_id"]
@@ -116,8 +92,7 @@ async def decide(request: Request) -> JSONResponse:
     try:
         session.check_known_account(event)
     except ValidationError as exc:
-        # UNKNOWN_ACCOUNT is an invalid event: it takes no seq's turn.
-        _release_invalid_slot(event)
+        # UNKNOWN_ACCOUNT is an invalid event: its slot stays open, as above.
         return error_response(exc.code)
 
     # ---- 5. ordering -------------------------------------------------------
@@ -134,20 +109,26 @@ async def decide(request: Request) -> JSONResponse:
     # on this session, so several requests waiting for the same missing seq
     # share one deadline.  When it expires the missing slot is given up
     # (never processed, not in history, no money effect) and we continue.
+    session.arrived.add(seq)
     deadline = time.monotonic() + REQUEST_BUDGET_S - SAFETY_MARGIN_S
     while session.next_seq < seq:
         now = time.monotonic()
-        gap_deadline = session.gap_deadline()
-        if gap_deadline is not None and now >= gap_deadline:
-            # Give up every missing slot up to (but not including) our seq
-            # and continue processing in order.  The gap clock is NOT reset
-            # here: one gap window covers the whole cascade.
-            while session.next_seq < seq:
-                session.give_up_slot(session.next_seq)
-            break
         if now >= deadline:
             return error_response(STALE_SEQ)
-        await asyncio.sleep(min(0.002, max(0.0, deadline - now)))
+        wake_at = deadline
+        # Only a seq that never arrived is a gap.  One that arrived is waiting
+        # in its own request and will process itself, however long it takes.
+        if session.next_seq not in session.arrived:
+            gap_deadline = session.gap_deadline()
+            if now >= gap_deadline:
+                # Give up the slots that never arrived, and stop at the first
+                # one that did.
+                while session.next_seq < seq and session.next_seq not in session.arrived:
+                    session.give_up_slot(session.next_seq)
+                session.notify()
+                continue
+            wake_at = min(deadline, gap_deadline)
+        await session.wait_for_change(wake_at - now)
 
     # ---- 7. process synchronously ----------------------------------------
     # The session state is shared between concurrently awaiting requests, so
@@ -155,7 +136,11 @@ async def decide(request: Request) -> JSONResponse:
     # concurrent request may have moved the session on (that request would
     # then have produced the stored answer for this seq).
     if session.next_seq != seq:
-        stored = session.responses.get(seq)
+        # A copy that waited next to the original still needs the payload check.
+        try:
+            stored = session.duplicate_response(event)
+        except ValidationError as exc:
+            return error_response(exc.code)
         if stored is not None:
             return JSONResponse(status_code=stored.status, content=stored.body)
         if session.is_stale(seq):
