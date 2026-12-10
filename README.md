@@ -35,7 +35,7 @@ are set. Otherwise, or if the model fails or takes over 5 seconds, the parser's 
 
 ## Tech stack
 
-Python, FastAPI, Uvicorn. Hosting: TODO
+Python, FastAPI, Uvicorn. Hosting: Render (settings in `render.yaml`)
 
 ## Testing
 

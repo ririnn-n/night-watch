@@ -1,0 +1,14 @@
+# Render Blueprint: dashboard.render.com > New > Blueprint > this repo > Deploy Blueprint.
+services:
+  - type: web
+    name: night-watch
+    runtime: python
+    plan: free            # sleeps after 15 idle minutes; "starter" (paid) stays awake
+    region: singapore
+    branch: main
+    buildCommand: pip install -r requirements.txt
+    # One worker on purpose: each night's state lives in memory.
+    startCommand: uvicorn app:app --host 0.0.0.0 --port $PORT --workers 1
+    healthCheckPath: /health
+    # A push never changes the live service. Deploy by hand: Manual Deploy > Deploy latest commit.
+    autoDeployTrigger: 'off'
