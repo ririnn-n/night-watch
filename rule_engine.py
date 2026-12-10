@@ -14,13 +14,12 @@ from typing import Any, Callable, Optional
 
 from features import FEATURES
 from rule_parser import parse_rule
+from rule_ai import translate as ai_translate   # async (text) -> rule dict, or None when switched off
 
 log = logging.getLogger("night_watch.rules")
 
-try:
-    from rule_ai import translate as ai_translate   # async (text) -> rule dict or None
-except ImportError:
-    ai_translate = None
+#: Keeps a slow AI answer far from the 8 s limit of the request.
+AI_TIMEOUT_S = 5.0
 
 BUILT_INS = {
     "account.balance", "txn.hour", "txn.geo_is_home", "txn.amount_pct_of_monthly_avg", "counterparty.is_new",
@@ -55,7 +54,7 @@ async def prepare(ruleset: dict) -> None:
 
 async def _ask_ai(text: str, guess: Optional[dict]) -> None:
     try:
-        rule = await ai_translate(text)
+        rule = await asyncio.wait_for(ai_translate(text), AI_TIMEOUT_S)
         if rule is None:
             _remember_guess(text, guess)
         else:
