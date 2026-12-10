@@ -93,7 +93,7 @@ until up use used uses using usual value values was way went were what when wher
 you zero agent agent's agents city changing were made account-holder logs log-in log-ins log-in's signed sits stands stood totalled totaled totalling amounting
 amounted adding up comes biggest bigger every single counted happened happens happening ask hour's reads read dhaka's written wrote text went empties replaced replacement
 analysts analyst analysts' missing condition conditions met just prior's successful' works worked work financial mobile services
-balance balances could moved goes cashed case risk score three things carried
+passed charged received receives small according inactive inactivity dormant type switched switch balance balances could moved goes cashed case risk score three things carried
 made outgoing' paid' these following mode beneficiaries customer' id identifier name name's named age aged band bracket
 """.split())
 
@@ -102,7 +102,7 @@ KIND_WORDS = [
     (LOGIN, r"(?:logins?|log-ins?)")]
 _KIND = "(?:" + "|".join(p for _, p in KIND_WORDS) + ")"
 _ART = r"(?:an? |the |by |any )?"
-KIND_LIST = re.compile(rf"\(?\b{_ART}{_KIND}(?:(?:\s*,\s*(?:or |and )?|\s+(?:or|and)\s+){_ART}{_KIND})+\b\)?")
+KIND_LIST = re.compile(rf"\(?\b{_ART}{_KIND}(?:(?:\s*,\s*(?:or |and )?|\s+(?:or|and)\s+){_ART}{_KIND})+\b(?! (?:rail|attempts?|memo|amount|is|was|has|happened)\b)\)?")
 
 REASONS = {"account takeover": "ACCOUNT_TAKEOVER", "mule activity": "MULE_ACTIVITY", "social engineering scam": "SOCIAL_ENGINEERING_SCAM",
            "card testing": "CARD_TESTING", "dormant reactivation": "DORMANT_REACTIVATION"}
@@ -166,6 +166,7 @@ def _tokenize(text: str) -> tuple[str, Tokens]:
     s = re.sub(r"(one of|none of)((?: these| the following)?(?: values| numbers)?:? )(-?\d+(?:(?:, (?:or |and )?| or | and )-?\d+)*)(?! (?:or (?:more|less)|taka|minutes))",
                lambda m: m.group(1) + m.group(2) + tk.put("numbers", [int(x) for x in re.findall(r"-?\d+", m.group(3))]), s)
     s = _merge_lists(s, tk)
+    s = re.sub(r",? ?\(?((?:each )?(?:of|for) (?:at least |at most |no more than |less than |more than )?\d+ taka(?: or (?:more|less))?(?: each)?)\)?, ?", r" \1 ", s)
     s = re.sub(r"\s+", " ", s).replace(" ,", ",").strip()
     return s, tk
 
@@ -220,8 +221,8 @@ def _outcome(s: str) -> tuple[dict, bool, list[str], bool]:
 _UNIT = r"(?: (?:taka|minutes?|days?|times?|percent|years?|different|distinct|earlier|full|whole))*"
 COMPARE = [
     ("neq", re.compile(r"(?:is|are|was|were) (?:not equal to|something other than|anything other than|other than|not)(?: the number)? (-?\d+)\b|does(?: not|n't) equal(?: the number)? (-?\d+)\b")),
-    ("lte", re.compile(rf"\b(?:no more than|no later than|at most|not more than) (-?\d+)\b|(-?\d+){_UNIT}(?: ago)? or (?:less|fewer)\b")),
-    ("gte", re.compile(rf"\b(?:at least|no less than|no fewer than|not less than) (-?\d+)\b|(-?\d+){_UNIT}(?: ago)? or more\b")),
+    ("lte", re.compile(rf"\b(?:no more than|no later than|at most|not more than) (-?\d+)\b|(-?\d+){_UNIT}(?: ago)? or (?:less|fewer)\b(?! than)")),
+    ("gte", re.compile(rf"\b(?:at least|no less than|no fewer than|not less than) (-?\d+)\b|(-?\d+){_UNIT}(?: ago)? or more\b(?! than)")),
     ("gt", re.compile(r"\b(?:more|greater|higher|larger) than (-?\d+)\b")),
     ("lt", re.compile(r"\b(?:less|fewer|lower|smaller) than (-?\d+)\b")),
     ("eq", re.compile(r"\b(?:(?:is|are|was|were) )?(?:exactly|equal to|equals)(?: the number)? (-?\d+)\b|\b(?:is|are|was|were)(?: the number)? (-?\d+)\b")),
@@ -257,7 +258,7 @@ def _has(s: str, pat: str) -> bool:
 FAILED = r"\bfail(?:ed|s|ing|ures?)?\b|\bunsuccessful|\blogins? (?:that )?did(?:n't| not) work"
 LOGINS = r"\blog(?:ged|ging|s)?[ -]?ins?\b|\blogins?\b"
 LATEST = r"\b(?:latest|last|most recent|previous)\b"
-PAYEE_NEW = r"never (?:yet )?(?:been )?paid|never sent|\bnew payee|payee(?:s)? (?:is|are|was) new|first[- ]time payee|paid .*\bfor the first time|not paid .*before|n't paid .*before"
+PAYEE_NEW = r"never (?:yet )?(?:been )?paid|never sent|\bnew payee|payees? (?:(?:that|who|which) )?(?:is|are|was|were) (?:all )?new|first[- ]time payee|paid .*\bfor the first time|not paid .*before|n't paid .*before"
 
 
 def _kinds(s: str, tk: Tokens) -> Optional[frozenset]:
@@ -315,7 +316,9 @@ def _windowed(s: str, window: int, inc: Optional[bool], nums: list, tk: Tokens) 
         sure = sure and (inc is not None or agg == "sum")
         rows = exact or rows
     if not rows:
-        return UNDEFINED, sure, nums                  # understood, but the table has no such feature
+        # Only an unknown window of a known feature is surely undefined. Anything else may be a misreading.
+        family = any(r[:4] == (agg, thing, kinds, key) and r[6] == flt for r in TABLE.values())
+        return UNDEFINED, sure and family, nums
     if inc is not None and rows[0][1][5] != inc:
         return UNDEFINED, False, nums
     return rows[0][0], sure, nums
@@ -326,7 +329,7 @@ def _since(s: str, tk: Tokens) -> Optional[tuple[str, bool]]:
     if _has(s, r"\bsim\b"): return "f.mins_since_sim_swap", True
     if _has(s, r"\bpassword\b"): return "f.mins_since_reset", True
     if _has(s, r"\bbeneficiar(?:y|ies)\b|\b(?:added|saved)\b.*\bpayee|\bpayee\b.*\b(?:added|saved)\b"): return "counterparty.mins_since_beneficiary_add", True
-    if _has(s, r"\bdevice\b.*\bchange|\bchange.*\bdevice\b|\bnew device\b|\bmoved\b.*\bdevice\b"): return "f.mins_since_device_change", True
+    if _has(s, r"\bdevices?\b.*\b(?:change|switch)|\b(?:change|switch).*\bdevices?\b|\bnew device\b|\bmoved\b.*\bdevice\b"): return "f.mins_since_device_change", True
     if _has(s, LOGINS):
         if _has(s, FAILED): return "f.mins_since_fail", True
         return "f.mins_since_login", _has(s, r"\bsuccess|\bworked\b")
@@ -350,7 +353,7 @@ def _subject(s: str, tk: Tokens) -> tuple[str, bool]:
     if _has(s, r"\b(?:new device|device .*(?:moved|changed|switched) to)\b") and not _has(s, r"\bminutes?\b|\bago\b"): return "f.new_device", True
     if _has(s, r"\bfirst (?:ever )?paid\b|\bfirst paid\b|\bfirst payment\b"):
         return ("counterparty.first_seen_days", True) if _has(s, r"\bdays?\b") else ("event.counterparty.first_seen", _has(s, r"\bdate\b"))
-    if _has(s, r"\bactive\b|\bactivity\b") and _has(s, r"\bdays?\b|\blast\b"): return "event.customer.last_active_days", True
+    if _has(s, r"\b(?:in)?active\b|\b(?:in)?activity\b") and _has(s, r"\bdays?\b|\blast\b"): return "event.customer.last_active_days", True
     if _has(s, r"\baccount\b.*\bopen|\bopen.*\baccount\b|\baccount (?:is|was) ⟨n⟩ days") and _has(s, r"\bdays?\b|\bopened\b"): return "event.customer.account_age_days", True
     if _has(s, r"\bminutes?\b|\bago\b|\bsince\b"):
         got = _since(s, tk)
@@ -449,7 +452,8 @@ def _comparison(s: str, tk: Tokens) -> Optional[tuple[dict, bool]]:
             fact = ENUM_FACT[kind]
             if kind == "rail" and _has(head, r"\bat least\b|\bpayee"): sure = False
         else:
-            fact, ok = _subject(re.sub(r"«\d+»", "", rest), tk) if window is None else (UNDEFINED, False)
+            subject = re.sub(r"«(\d+)»", lambda m: m.group(0) if tk.items[int(m.group(1))][0] == "kinds" else "", rest)
+            fact, ok = _subject(subject, tk) if window is None else (UNDEFINED, False)
             sure = sure and ok
         if op == "contains_any" and not _has(rest, r"\bignoring case\b"): sure = False
         return {"fact": fact, "op": op, "value": vals if op in ("in", "not_in", "contains_any") else vals[0]}, sure
@@ -491,7 +495,7 @@ def _comparison(s: str, tk: Tokens) -> Optional[tuple[dict, bool]]:
         away = _has(s, r"\bnot\b|n't\b|\bother than\b|\boutside\b|\baway from\b|\bdifferent\b")
         return {"fact": "txn.geo_is_home", "op": "eq", "value": not away}, sure
     kinds = _kinds(s, tk)
-    if kinds and re.fullmatch(r"(?:that )?(?:it's|it is|this is|this event is|the event is|the event's type is|the event type is)(?: either)? (?:(?:an?|any) )?(?:outgoing )?(?:mfs cash-?out|transfer|card payment|bill payment|payment|«\d+»)(?: payment)?", s.strip(" ,.")):
+    if kinds and re.fullmatch(r"(?:that )?(?:it's|it is|this is|this event is|the event is|the event's type is|the event type is|(?:the|this) (?:payment|transaction) is)(?: either)? (?:(?:an?|any) )?(?:outgoing )?(?:mfs cash-?out|transfer|card payment|bill payment|payment|«\d+»)(?: payment)?", s.strip(" ,.")):
         types = [t for t in (TR, CASH, CARD, BILL, LOGIN) if t in kinds]
         return ({"fact": "event.type", "op": "eq", "value": types[0]} if len(types) == 1 else {"fact": "event.type", "op": "in", "value": types}), sure and not negated
     return None
@@ -502,7 +506,7 @@ def latest_word(s: str) -> bool:
 
 
 # ---------------------------------------------------------------- step 3: grouping
-NOT_A_JOIN = r"(?!(?:more|less|fewer|older|null|missing)\b)"   # "50000 or more" is not two things
+NOT_A_JOIN = r"(?!(?:(?:more|less|fewer)\b(?! than)|(?:older|null|missing)\b))"   # "50000 or more" is not two things
 COUNT_WORD = r"(?:two|three|four|five|six|\d+)"
 ALL_LIST = re.compile(rf"^(?:that )?(?:all of (?:these|the following|this)(?: (?:things|conditions))?(?: (?:are|is|must be|hold|come))?(?: true| met| together)*|(?:all )?{COUNT_WORD} (?:things|conditions)(?: (?:are|all|must|come|hold|is|be|true|together|met|at once|apply))*|(?:all|both) of (?:these|the following)(?: (?:things|conditions))?(?: (?:are|hold|is|must be))?(?: true| met)?|both of these(?: are true| hold)?)\s*:\s*")
 ANY_LIST = re.compile(r"^(?:that )?(?:(?:any|at least) one of (?:these|the following)(?: (?:things|conditions|two|three|four))*(?: (?:is|are|holds?))?(?: true| met)?|any of (?:these|the following)(?: (?:is|are|holds?))?(?: true| met)?|either of (?:these|the following)(?: (?:is|are|holds?))?(?: true| met)?|one of (?:these|the following) (?:is true|holds))\s*:\s*")

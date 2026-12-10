@@ -35,7 +35,8 @@ Needs only Python 3.9 or newer. Nothing to install.
 
 ## Rule reading only
 
-`python checker/test_parser.py` compares `rule_parser.py` with the hand translations in `rules.py` and `phrasings.py`.
+`python checker/test_parser.py` compares `rule_parser.py` with the hand translations in `rules.py`, `phrasings.py` and `phrasings2.py`.
+`python checker/fuzz_parser.py 1500 1` does the same for random nested rules (count, seed).
 "Wrong and sure" must always be 0.
 
 ## Files
