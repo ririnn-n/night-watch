@@ -265,7 +265,7 @@ def language():
 
 
 def multi():
-    """Several rules match with different outcomes. The PDFs do not say how to combine them."""
+    """Several rules match with different outcomes. The strictest wins and gives the reasons (organizers, 10 Dec)."""
     n = B("multi", ruleset("X", [HOLD_DORMANT, DECLINE_CARD, GROUPS[0][2]]))
     for make in (lambda: n.card(2, 50), lambda: n.card(2, 60), lambda: n.card(1, 50), lambda: n.card(1, 60), lambda: n.bill(2, 70)):
         n.send(make())

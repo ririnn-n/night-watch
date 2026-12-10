@@ -175,7 +175,7 @@ Free services sleep when idle, so a scheduled job requests `/health` every 5 min
 
 ## Design decisions
 
-- **Several matching rules.** The PDFs do not say how they combine. We take the most severe decision (DECLINE, then HOLD, then APPROVE) and list each reason once. Only `rule_engine.combine()` decides this.
+- **Several matching rules.** As the organizers clarified, the strictest decision wins (DECLINE, then HOLD, then APPROVE), and `reason_codes` lists only the reasons of the matched rules with that decision. `matched_rules` still lists every matched rule. Only `rule_engine.combine()` decides this.
 - **A parser instead of an AI model.** It is fast, gives the same answer every time, and cannot fail because of a key, a limit or an outage.
 - **State in memory.** A night is short and its events must be processed in order, so one process is simple and fast.
 - **Invalid events keep their slot open.** They change nothing, so a valid event with the same `seq` can still arrive.

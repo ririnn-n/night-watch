@@ -25,8 +25,8 @@ BUILT_INS = {
     "account.balance", "txn.hour", "txn.geo_is_home", "txn.amount_pct_of_monthly_avg", "counterparty.is_new",
     "counterparty.first_seen_days", "counterparty.confirmed_fraud", "counterparty.mins_since_beneficiary_add"}
 
-#: The PDFs do not say how several matching rules combine. This is the only place that decides it:
-#: the most severe decision wins, and every matched rule's reason is listed once, in evaluation order.
+#: How several matching rules combine (clarified by the organizers on 10 Dec): the strictest decision wins,
+#: and only the rules with that decision give their reasons, each listed once, in evaluation order.
 SEVERITY = {"APPROVE": 0, "HOLD": 1, "DECLINE": 2}
 
 _cache: dict[str, dict] = {}
@@ -166,7 +166,8 @@ def is_true(condition: dict, read: Callable[[str], Any]) -> bool:
 def combine(matched: list[dict]) -> tuple[str, list[str], bool]:
     """Decision, reason codes and freeze of several matched rules."""
     decision = max((r["then"]["decision"] for r in matched), key=SEVERITY.__getitem__)
-    reasons = list(dict.fromkeys(r["then"]["reason"] for r in matched if r["then"]["reason"] != "NONE"))
+    reasons = list(dict.fromkeys(
+        r["then"]["reason"] for r in matched if r["then"]["decision"] == decision and r["then"]["reason"] != "NONE"))
     freeze = any(r["then"]["decision"] == "DECLINE" and r["then"]["freeze"] for r in matched)
     return decision, reasons or ["NONE"], freeze
 

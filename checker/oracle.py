@@ -220,9 +220,7 @@ class Night:
         if matched:
             decision = max((r["then"]["decision"] for _, r in matched), key=RANK.get)
             reasons = list(dict.fromkeys(r["then"]["reason"] for _, r in matched
-                                         if r["then"]["reason"] != "NONE")) or ["NONE"]
-            if len({r["then"]["decision"] for _, r in matched}) > 1: unclear |= {"decision", "reason_codes"}
-            if len(matched) > 1 and reasons != ["NONE"]: unclear.add("reason_codes")
+                                         if r["then"]["decision"] == decision and r["then"]["reason"] != "NONE")) or ["NONE"]
         else:
             decision, reasons = self.default["decision"], [self.default["reason"]]
         if decision == "HOLD" and self.used.get(ev["ts"][:13], 0) >= self.capacity:
@@ -234,7 +232,6 @@ class Night:
         body = ans(decision, reasons, bal if decision == "DECLINE" else bal - amt, [i for i, _ in matched], actions)
         names = set().union(set(), *(facts_read(r["when"]) for _, r in self.rules))
         body["facts"] = {n: get(n) for n in sorted(names) if graded_fact(n)}
-        if "decision" in unclear: unclear |= {"actions", "balance_after"}
         return body, unclear
 
     def commit(self, ev, answer):

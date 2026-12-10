@@ -25,7 +25,6 @@ Needs only Python 3.9 or newer. Nothing to install.
 - Fix in this order: night0, validation, ledger, capacity, messy, rush, features, language.
 - `fact ...: got <absent>` usually means the English rule was translated to the wrong keyword.
   The exact meaning of every test rule is in `rules.py`.
-- "NOT COUNTED" lines are cases the PDFs do not define (several rules match with different outcomes).
 - All nights start together, so about 80 rules get compiled at once. If the AI provider rate-limits, use `--only`.
 - After a wrong answer the checker continues from the service's own answer, as the real grader does.
 
