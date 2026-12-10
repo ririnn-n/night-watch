@@ -227,8 +227,12 @@ def validate_envelope(event: Any) -> dict:
     ts = _require(event, "ts")
     parse_ts(ts)
 
-    # received_at is NEVER used by the service, but it must not corrupt the
-    # payload comparison either.  We do not validate it.
+    # received_at is part of the envelope and is NEVER used by the service,
+    # but it must still be a well-formed timestamp: a missing one is a
+    # missing envelope field and a malformed one is an invalid field.  It
+    # must not corrupt the payload comparison either.
+    received_at = _require(event, "received_at")
+    parse_ts(received_at)
     return event
 
 

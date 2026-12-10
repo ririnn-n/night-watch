@@ -30,6 +30,7 @@ import copy
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
+import rules as rules_module
 from features import compute_facts
 from ledger import Ledger
 from validation import MONEY_IN_TYPES, MONEY_OUT_TYPES, is_int
@@ -72,33 +73,59 @@ class RuleResult:
 def evaluate_rules(
     rules: Optional[dict], current: dict, history: list[dict], ledger: Ledger
 ) -> RuleResult:
-    """Evaluate the live ruleset.
+    """Evaluate the live ruleset against the current event.
 
-    Stub: returns the ruleset's default decision and default reason, with no
-    matched rules.  Section 6's English rule-text compilation is not built
-    yet, so no rule reads any fact and the facts stay empty.
+    ``rules`` is the live ruleset as stored by the session: a dict with the
+    compiled rules under ``compiled``.  A ruleset that failed to compile
+    leaves no rules live, so every engine-reaching event falls back to the
+    ruleset default (APPROVE / NONE).
     """
-    if not rules:
-        return RuleResult(decision="APPROVE", reason_codes=[NONE], matched_rules=[])
+    compiled = (rules or {}).get("compiled") or []
+    default = (rules or {}).get("default") or {}
 
-    default = rules.get("default") or {}
-    decision = default.get("decision", "APPROVE")
-    reason = default.get("reason", NONE)
+    if not compiled:
+        # No live rules: the ruleset default decides.
+        return RuleResult(
+            decision=default.get("decision", "APPROVE"),
+            reason_codes=[default.get("reason", NONE)],
+            matched_rules=[],
+        )
+
+    # The facts the rules read, computed once and cached for this event.
+    available = ledger.available_balance(current["account_id"])
+    cache: dict[str, Any] = {}
+
+    def get_fact(name: str) -> Any:
+        if name not in cache:
+            cache[name] = compute_facts(
+                current, history, [name], available, confirmed_fraud=ledger.confirmed_fraud
+            )[name]
+        return cache[name]
+
+    result = rules_module.evaluate(compiled, get_fact, default)
+
     return RuleResult(
-        decision=decision,
-        reason_codes=[reason],
-        matched_rules=[],
-        facts={},
-        freeze=False,
+        decision=result.decision,
+        reason_codes=list(result.reason_codes),
+        matched_rules=list(result.matched_rules),
+        freeze=result.freeze,
     )
 
 
 def rules_read_facts(rules: Optional[dict]) -> list[str]:
     """Names of the facts read by any ENABLED rule of the live ruleset.
 
-    The stub ruleset has no compiled conditions, so no rule reads a fact.
+    A disabled rule is skipped completely, so its facts are not included.
     """
-    return []
+    compiled = (rules or {}).get("compiled") or []
+    names: list[str] = []
+    seen: set[str] = set()
+    for rule in compiled:
+        for name in rules_module.facts_read(rule["when"]):
+            if name not in seen:
+                seen.add(name)
+                names.append(name)
+    return names
 
 
 def build_facts(
@@ -315,7 +342,8 @@ class Pipeline:
         verdict = event.get("verdict")
         if verdict not in ("FRAUD", "LEGIT"):
             return None
-        hold = self.ledger.open_hold_for(ref_seq)
-        if hold is None:
-            return None
+        # The ledger decides what the verdict means.  A FRAUD verdict confirms
+        # the payee of the referenced TRANSFER even when there is no open hold
+        # for it (the hold was already resolved, or the transfer was declined
+        # and never held), so the verdict is always handed over.
         return self.ledger.apply_verdict(ref_seq, verdict)

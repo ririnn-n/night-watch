@@ -46,25 +46,14 @@ def error_response(code: str) -> JSONResponse:
 
 
 def _release_invalid_slot(event: dict) -> None:
-    """Release the seq slot of an event that was rejected by validation.
+    """An invalid event takes no seq's turn (section 2).
 
-    An invalid event does not take its seq's turn (section 2), so the seq is
-    never processed.  The slot is released so that later events are not
-    blocked forever waiting for an event that will never arrive.
-
-    Only slots that the session is actually waiting for are released.  A
-    rejected event for a seq that was already processed or already given up
-    must not move the session forward.
+    Nothing is released and nothing moves forward: the seq slot stays open,
+    exactly as if the event had never arrived.  A valid copy of that seq may
+    still arrive later and be processed normally.  A later event that waits
+    behind the open slot is released by the ordinary gap timeout.
     """
-    session_id = event.get("session_id")
-    seq = event.get("seq")
-    if not isinstance(session_id, str) or not isinstance(seq, int) or isinstance(seq, bool):
-        return
-    if not registry.exists(session_id):
-        return
-    session = registry.get(session_id)
-    if session.next_seq == seq:
-        session.skip_invalid_seq(seq)
+    return
 
 
 @app.get("/health")
@@ -99,6 +88,13 @@ async def decide(request: Request) -> JSONResponse:
 
     session = registry.get(session_id)
 
+    # ---- 2b. start compiling right away ------------------------------------
+    # A valid SESSION_START or RULES_UPDATE starts compiling its ruleset
+    # immediately, even if earlier seqs are still missing.  The result is
+    # applied only when this event reaches its turn.
+    if event["type"] in ("SESSION_START", "RULES_UPDATE"):
+        session.begin_compile(event)
+
     # ---- 3. duplicate / mismatch -----------------------------------------
     try:
         stored = session.duplicate_response(event)
@@ -121,12 +117,17 @@ async def decide(request: Request) -> JSONResponse:
         return error_response(exc.code)
 
     # ---- 5. ordering -------------------------------------------------------
+    # This event has arrived.  Its slot is not a gap and is never given up.
+    session.note_arrived(seq)
+
     # A seq the night already moved past can never be processed.
     if session.is_stale(seq):
+        session.forget_arrived(seq)
         return error_response(STALE_SEQ)
 
     if seq < session.next_seq:
         # The slot was already given up (gap timeout) or the seq was skipped.
+        session.forget_arrived(seq)
         return error_response(STALE_SEQ)
 
     # ---- 6. wait for our turn ---------------------------------------------
@@ -134,6 +135,9 @@ async def decide(request: Request) -> JSONResponse:
     # on this session, so several requests waiting for the same missing seq
     # share one deadline.  When it expires the missing slot is given up
     # (never processed, not in history, no money effect) and we continue.
+    #
+    # A seq that has ARRIVED but is still compiling is not a gap: it must
+    # never be given up.  The wait continues until the compile finishes.
     deadline = time.monotonic() + REQUEST_BUDGET_S - SAFETY_MARGIN_S
     while session.next_seq < seq:
         now = time.monotonic()
@@ -141,10 +145,14 @@ async def decide(request: Request) -> JSONResponse:
         if gap_deadline is not None and now >= gap_deadline:
             # Give up every missing slot up to (but not including) our seq
             # and continue processing in order.  The gap clock is NOT reset
-            # here: one gap window covers the whole cascade.
+            # here: one gap window covers the whole cascade.  A slot that
+            # has arrived and is compiling is never given up.
             while session.next_seq < seq:
+                if session.next_seq in session.compiling or session.next_seq in session.arrived:
+                    break
                 session.give_up_slot(session.next_seq)
-            break
+            if session.next_seq >= seq:
+                break
         if now >= deadline:
             return error_response(STALE_SEQ)
         await asyncio.sleep(min(0.002, max(0.0, deadline - now)))
@@ -161,8 +169,15 @@ async def decide(request: Request) -> JSONResponse:
         if session.is_stale(seq):
             return error_response(STALE_SEQ)
 
+    # The ruleset of a SESSION_START or RULES_UPDATE was compiled ahead of
+    # this turn; wait for it now.  A compile that failed or timed out means
+    # 422 COMPILATION_FAILED.
+    compiled = None
+    if event["type"] in ("SESSION_START", "RULES_UPDATE"):
+        compiled = await session.await_compile(seq)
+
     try:
-        stored = session.process(event)
+        stored = session.process(event, compiled)
     except ValidationError as exc:
         return error_response(exc.code)
     return JSONResponse(status_code=stored.status, content=stored.body)

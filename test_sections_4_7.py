@@ -428,12 +428,12 @@ check("available balance equals the balance", led.available_balance("A-1") == 10
 
 led.open_hold(seq=5, account_id="A-1", amount=3000, event=transfer(5, 30), ts=ts(30))
 check("a HOLD lowers the available balance", led.available_balance("A-1") == 7000, led.available_balance("A-1"))
-check("a HOLD does not settle the balance", led.balance_of("A-1") == 10000, led.balance_of("A-1"))
+check("a HOLD debits the sender", led.balance_of("A-1") == 7000, led.balance_of("A-1"))
 check("hold capacity counts the final hold", led.hold_capacity_count(ts(30)) == 1, led.hold_capacity_used)
 
 led.release_hold(led.holds[5])
-check("FRAUD releases the reservation", led.available_balance("A-1") == 10000, led.available_balance("A-1"))
-check("FRAUD settles nothing", led.balance_of("A-1") == 10000, led.balance_of("A-1"))
+check("FRAUD gives the money back", led.available_balance("A-1") == 10000, led.available_balance("A-1"))
+check("FRAUD restores the balance", led.balance_of("A-1") == 10000, led.balance_of("A-1"))
 check("hold capacity is never refunded in that hour", led.hold_capacity_count(ts(30)) == 1, led.hold_capacity_used)
 
 # The hold bucket is per Dhaka hour.
@@ -527,7 +527,7 @@ led = Ledger(accounts, 5)
 pipe = Pipeline(led)
 tr = transfer(2, 10, amount=1000)
 body = pipe.process_money_event(tr, [], None)
-check("HOLD lowers the available balance", body["balance_after"] == 99000, body)
+check("HOLD debits the sender", body["balance_after"] == 99000, body)
 
 pipeline_mod.evaluate_rules = orig
 
@@ -567,7 +567,8 @@ pipeline_mod.evaluate_rules = lambda rules, cur, hist, ledger: pipeline_mod.Rule
 )
 tr = transfer(2, 10, amount=4000, cp="X-77")
 pipe.process_money_event(tr, [], None)
-check("held money is reserved", led.available_balance("A-1") == 96000, led.available_balance("A-1"))
+check("held money leaves the available balance", led.available_balance("A-1") == 96000, led.available_balance("A-1"))
+check("held money left the balance", led.balance_of("A-1") == 96000, led.balance_of("A-1"))
 verdict = ev(session_id="S", seq=3, ts=ts(20), type="ANALYST_VERDICT", ref_seq=2, verdict="FRAUD")
 effect = pipe.apply_verdict(verdict)
 check("FRAUD releases the hold", effect and effect["action"] == "released", effect)
@@ -684,10 +685,27 @@ import pipeline as pipeline_mod  # noqa: E402
 accounts = {"A-1": {"account_id": "A-1", "customer_id": "C-1", "balance": 100000}}
 led = Ledger(accounts, 5)
 pipe = Pipeline(led)
-orig_read = pipeline_mod.rules_read_facts
-pipeline_mod.rules_read_facts = lambda rules: ["f.out_count_10m", "counterparty.is_new"]
+
+
+def rules_reading(*names):
+    """A live ruleset whose single rule reads the given facts."""
+    return {
+        "compiled": [
+            {
+                "id": "R-1", "priority": 10, "text": "t",
+                "when": {"all": [{"fact": n, "op": "eq", "value": 1} for n in names]},
+                "then": {"decision": "APPROVE", "reason": "NONE", "freeze": False},
+                "stop": False,
+            }
+        ],
+        "default": {"decision": "APPROVE", "reason": "NONE"},
+    }
+
+
 tr = transfer(2, 30, amount=5000, first_seen=None)
-body = pipe.process_money_event(tr, [], {"default": {"decision": "APPROVE", "reason": "NONE"}})
+body = pipe.process_money_event(
+    tr, [], rules_reading("f.out_count_10m", "counterparty.is_new")
+)
 check(
     "facts reach the response when a rule reads them",
     body.get("facts") == {"f.out_count_10m": 0, "counterparty.is_new": True},
@@ -696,17 +714,15 @@ check(
 check("the fact values are right", body.get("facts", {}).get("counterparty.is_new") is True, body)
 
 # account.balance is the available balance just before the event.
-pipeline_mod.rules_read_facts = lambda rules: ["account.balance", "txn.hour"]
 body = pipe.process_money_event(
-    transfer(3, 40, amount=5000), [], {"default": {"decision": "APPROVE", "reason": "NONE"}}
+    transfer(3, 40, amount=5000), [], rules_reading("account.balance", "txn.hour")
 )
 check(
     "account.balance is the balance before the event",
     body.get("facts", {}).get("account.balance") == 95000,
     body.get("facts"),
 )
-pipeline_mod.rules_read_facts = orig_read
-
+check("txn.hour is reported", body.get("facts", {}).get("txn.hour") == 23, body.get("facts"))
 # ===========================================================================
 print("\n== section 5 step 6: freeze on a declining rule ==")
 
