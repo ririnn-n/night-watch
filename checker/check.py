@@ -6,6 +6,7 @@
 """
 import argparse
 import http.client
+import ssl
 import json
 import random
 import sys
@@ -29,13 +30,16 @@ class Client:
     def __init__(self, base):
         u = urlsplit(base)
         self.host, self.prefix = u.netloc, u.path.rstrip("/")
-        self.cls = http.client.HTTPSConnection if u.scheme == "https" else http.client.HTTPConnection
+        # One shared context: building one per connection is slow enough to make a burst arrive late.
+        tls = ssl.create_default_context() if u.scheme == "https" else None
+        self.connect = (lambda timeout: http.client.HTTPSConnection(self.host, timeout=timeout, context=tls)) if tls else (
+            lambda timeout: http.client.HTTPConnection(self.host, timeout=timeout))
 
     def call(self, method, path, payload=None, timeout=TIMEOUT):
         """Returns (status, body, seconds). Status 0 means timeout or connection failure."""
         data = None if payload is None else (payload if isinstance(payload, str) else json.dumps(payload, ensure_ascii=False)).encode()
         t0 = time.time()
-        conn = self.cls(self.host, timeout=timeout)
+        conn = self.connect(timeout)
         try:
             conn.request(method, self.prefix + path, data, {"Content-Type": "application/json"})
             r = conn.getresponse()

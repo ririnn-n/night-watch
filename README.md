@@ -3,9 +3,7 @@
 Real-time fraud rule engine for BYTE CITY AI Hackathon, RUET CSE Fest 2K27, Mission 01.
 One HTTP service: `GET /health` and `POST /decide`.
 
-<!-- Every TODO must be filled in before 9:45 PM. -->
-
-- Live URL: TODO
+- Live URL: https://night-watch-ipwt.onrender.com
 
 ## Setup
 
@@ -50,10 +48,10 @@ See [checker/README.md](checker/README.md). More nights, in the Night 0 format:
 
 ## AI tools used
 
-- Puku (Claude Opus 4.8): service code. TODO: confirm
+- Puku (Claude Opus 4.8): service code.
 - Claude Code (Claude Opus 5.5): `rule_parser.py`, `rule_engine.py`, event ordering and verdict fixes, test checker in `checker/`, repository setup
-- Claude (claude.ai): planning, `SPEC.md` and `replay.py`. TODO: confirm
-- The running service needs no AI model. TODO: if `LLM_MODEL` is set on the host, name it here
+- Claude (claude.ai): planning, `SPEC.md` and `replay.py`.
+- The running service needs no AI model.
 
 ## Credits
 
