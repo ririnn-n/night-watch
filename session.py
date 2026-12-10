@@ -25,6 +25,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Optional
 
+import rule_engine
 from ledger import Ledger
 from pipeline import Pipeline
 from validation import (
@@ -272,9 +273,8 @@ def compile_rules(raw: Any) -> tuple[dict, bool]:
     """Compile a ruleset.
 
     Returns ``(compiled, ok)``.  ``ok`` is False when the ruleset is
-    structurally invalid (no version / default / rules).  In this build the
-    rule *text* is not yet translated, so textual rules compile to a
-    no-op condition; only structural problems are rejected.
+    structurally invalid (no version / default / rules).  ``rules`` holds the
+    enabled rules in evaluation order, with their exact meaning.
     """
     if not isinstance(raw, dict):
         raise CompileError("ruleset must be an object")
@@ -289,41 +289,24 @@ def compile_rules(raw: Any) -> tuple[dict, bool]:
     if not isinstance(default.get("reason"), str):
         raise CompileError("bad default reason")
 
-    compiled_rules = []
     for rule in raw["rules"]:
         if not isinstance(rule, dict):
             raise CompileError("rule must be an object")
         rid = rule.get("id")
         if not isinstance(rid, str) or not rid:
             raise CompileError("rule.id must be a non-empty string")
-        priority = rule.get("priority")
-        if not is_int(priority):
+        if not is_int(rule.get("priority")):
             raise CompileError(f"rule {rid} priority must be an integer")
-        enabled = rule.get("enabled")
-        if not isinstance(enabled, bool):
+        if not isinstance(rule.get("enabled"), bool):
             raise CompileError(f"rule {rid} enabled must be a boolean")
-        text = rule.get("text")
-        if not isinstance(text, str):
+        if not isinstance(rule.get("text"), str):
             raise CompileError(f"rule {rid} text must be a string")
-        compiled_rules.append(
-            {
-                "id": rid,
-                "priority": priority,
-                "enabled": enabled,
-                "text": text,
-                # Section 6 rule-text compilation arrives with the rule engine.
-                "when": None,
-                "then": {"decision": decision, "reason": default["reason"], "freeze": False},
-                "stop": False,
-            }
-        )
 
-    compiled_rules.sort(key=lambda r: (r["priority"], r["id"]))
     return (
         {
             "version": raw.get("version"),
             "default": {"decision": decision, "reason": default["reason"]},
-            "rules": compiled_rules,
+            "rules": rule_engine.enabled_rules(raw),
         },
         True,
     )

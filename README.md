@@ -9,15 +9,32 @@ One HTTP service: `GET /health` and `POST /decide`.
 
 ## Setup
 
-TODO: install and run commands, with the environment variables from `.env.example`.
+    pip install -r requirements.txt
+    uvicorn app:app --host 0.0.0.0 --port 8000 --workers 1
+
+Use exactly one worker and one instance: every night is kept in memory. On a host that sets `PORT`, use `--port $PORT`.
+No API key is needed.
 
 ## How it works
 
-TODO: event ordering, ledger, features, and how the English rules are compiled.
+| File | Job |
+|---|---|
+| `app.py` | HTTP, duplicates, holding early events until it is their turn |
+| `validation.py` | 400 errors, before an event can touch the night |
+| `session.py` | One night: order, gap timeout, stored answers |
+| `rule_parser.py` | Turns one spoken rule into an exact condition, outcome and stop flag |
+| `rule_engine.py` | Compiles rulesets, evaluates conditions, combines matched rules |
+| `features.py` | Every built-in fact and feature, computed from the night's history |
+| `pipeline.py`, `ledger.py` | The seven decision steps, balances, holds, verdicts, freezes |
+
+The parser is deterministic. It splits a rule on its grouping words ("both", "either", "all of these") and accepts
+a reading only if every piece is one complete comparison. It finds a feature by its properties (what is counted, for
+whom, over which window, whether the current event counts), so a window the keyword table lacks becomes a missing fact.
+It also reports whether it is sure. An optional `rule_ai.py` with `async def translate(text)` is asked when it is not.
 
 ## Tech stack
 
-TODO: language, framework, hosting.
+Python, FastAPI, Uvicorn. Hosting: TODO
 
 ## Testing
 
@@ -30,11 +47,11 @@ See [checker/README.md](checker/README.md).
 ## AI tools used
 
 - Puku (Claude Opus 4.8): service code. TODO: confirm
-- Claude Code (Claude Opus 5.5): test checker in `checker/`, repository setup
+- Claude Code (Claude Opus 5.5): `rule_parser.py`, `rule_engine.py`, event ordering and verdict fixes, test checker in `checker/`, repository setup
 - Claude (claude.ai): planning, `SPEC.md` and `replay.py`. TODO: confirm
-- Model called by the running service to read the rules: TODO
+- The running service calls no AI model. TODO: update this if `rule_ai.py` is added
 
 ## Credits
 
 Night 0 practice data (`Night_Watch_Night_0.json`) is from the organizers.
-TODO: list every open-source library and API used.
+Open-source libraries: FastAPI, Uvicorn.

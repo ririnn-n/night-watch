@@ -19,9 +19,7 @@ counterparty account as confirmed fraud forever; LEGIT captures the
 reservation (final debit) and credits the receiver for an INTERNAL
 transfer.  A repeat verdict changes nothing.
 
-The rule engine is a stub for now: it returns the ruleset's default
-decision and default reason with no matched rules.  Because no rule matches,
-no rule reads any fact and the response carries no ``facts``.
+Rules are read by ``rule_parser`` and evaluated by ``rule_engine``.
 """
 
 from __future__ import annotations
@@ -30,6 +28,7 @@ import copy
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
+import rule_engine
 from features import compute_facts
 from ledger import Ledger
 from validation import MONEY_IN_TYPES, MONEY_OUT_TYPES, is_int
@@ -54,7 +53,7 @@ SEVERITY = {"DECLINE": 3, "HOLD": 2, "APPROVE": 1}
 
 
 # --------------------------------------------------------------------------
-# Rule engine stub (section 6)
+# Rule engine (section 6)
 # --------------------------------------------------------------------------
 
 
@@ -72,33 +71,26 @@ class RuleResult:
 def evaluate_rules(
     rules: Optional[dict], current: dict, history: list[dict], ledger: Ledger
 ) -> RuleResult:
-    """Evaluate the live ruleset.
-
-    Stub: returns the ruleset's default decision and default reason, with no
-    matched rules.  Section 6's English rule-text compilation is not built
-    yet, so no rule reads any fact and the facts stay empty.
-    """
+    """Evaluate the live ruleset for an event that reached the rule engine."""
     if not rules:
         return RuleResult(decision="APPROVE", reason_codes=[NONE], matched_rules=[])
-
-    default = rules.get("default") or {}
-    decision = default.get("decision", "APPROVE")
-    reason = default.get("reason", NONE)
-    return RuleResult(
-        decision=decision,
-        reason_codes=[reason],
-        matched_rules=[],
-        facts={},
-        freeze=False,
+    names = set().union(*(rule_engine.facts_of(r["when"]) for r in rules.get("rules", [])))
+    values = compute_facts(
+        current,
+        history,
+        sorted(names),
+        ledger.available_balance(current["account_id"]),
+        confirmed_fraud=ledger.confirmed_fraud,
     )
+    decision, reasons, matched, freeze = rule_engine.evaluate(
+        rules.get("rules", []), rules["default"], values.get
+    )
+    return RuleResult(decision, reasons, matched, freeze=freeze)
 
 
 def rules_read_facts(rules: Optional[dict]) -> list[str]:
-    """Names of the facts read by any ENABLED rule of the live ruleset.
-
-    The stub ruleset has no compiled conditions, so no rule reads a fact.
-    """
-    return []
+    """Names of the facts read by any ENABLED rule of the live ruleset."""
+    return rule_engine.facts_read(rules.get("rules", [])) if rules else []
 
 
 def build_facts(
@@ -114,8 +106,6 @@ def build_facts(
     rule of the live ruleset, even if that rule was skipped by an earlier
     stop.  Facts for disabled rules, for ``event.*`` fields and for features
     no rule reads are never included.
-
-    The stub ruleset reads nothing, so this is empty until section 6 lands.
     """
     names = rules_read_facts(rules)
     if not names:

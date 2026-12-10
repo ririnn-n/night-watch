@@ -18,6 +18,7 @@ import time
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+import rule_engine
 from session import SessionRegistry
 from validation import (
     HTTP_STATUS,
@@ -110,6 +111,13 @@ async def decide(request: Request) -> JSONResponse:
     # share one deadline.  When it expires the missing slot is given up
     # (never processed, not in history, no money effect) and we continue.
     session.arrived.add(seq)
+    # Read new rules now, before our turn, so later events wait as little as possible.
+    if event["type"] in ("SESSION_START", "RULES_UPDATE"):
+        ruleset = event["rules"] if event["type"] == "RULES_UPDATE" else event["config"]["rules"]
+        try:
+            await rule_engine.prepare(ruleset)
+        except (KeyError, TypeError):
+            pass    # a malformed ruleset is answered with 422 when its turn comes
     deadline = time.monotonic() + REQUEST_BUDGET_S - SAFETY_MARGIN_S
     while session.next_seq < seq:
         now = time.monotonic()

@@ -33,6 +33,11 @@ Needs only Python 3.9 or newer. Nothing to install.
 
 `python checker/compare_features.py` compares `features.py` with the reference engine. No server or AI key needed.
 
+## Rule reading only
+
+`python checker/test_parser.py` compares `rule_parser.py` with the hand translations in `rules.py` and `phrasings.py`.
+"Wrong and sure" must always be 0.
+
 ## Files
 
 - `oracle.py`: reference engine written from the PDFs
